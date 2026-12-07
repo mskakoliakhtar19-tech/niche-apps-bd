@@ -1,0 +1,972 @@
+const functions = require("firebase-functions");
+const admin = require("firebase-admin");
+
+admin.initializeApp();
+const db = admin.firestore();
+
+exports.verifyPaymentAndUpdateOrder = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Login required.");
+  }
+
+  const { orderId, gateway, transactionId, verifiedAmount } = data;
+  if (!orderId || !gateway || !transactionId) {
+    throw new functions.https.HttpsError("invalid-argument", "Missing payment details.");
+  }
+
+  const orderRef = db.collection("orders").doc(orderId);
+  const orderSnap = await orderRef.get();
+  if (!orderSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "Order not found.");
+  }
+
+  const orderData = orderSnap.data();
+  if (orderData.customer_uid !== context.auth.uid) {
+    throw new functions.https.HttpsError("permission-denied", "Not your order.");
+  }
+
+  const validGateways = ["bkash", "sslcommerz", "aamarpay"];
+  if (!validGateways.includes(gateway.toLowerCase()) || Number(verifiedAmount) !== Number(orderData.total_amount)) {
+    await db.collection("audit_logs").add({
+      type: "payment_verification_failed",
+      order_id: orderId,
+      gateway,
+      transaction_id: transactionId,
+      uid: context.auth.uid,
+      created_at: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    throw new functions.https.HttpsError("failed-precondition", "Payment verification failed.");
+  }
+
+  await orderRef.update({
+    payment_status: "paid",
+    payment_gateway: gateway.toLowerCase(),
+    transaction_id: transactionId,
+    order_status: "confirmed",
+    paid_at: admin.firestore.FieldValue.serverTimestamp(),
+  });
+
+  await db.collection("audit_logs").add({
+    type: "payment_verified",
+    order_id: orderId,
+    gateway: gateway.toLowerCase(),
+    transaction_id: transactionId,
+    amount: orderData.total_amount,
+    uid: context.auth.uid,
+    created_at: admin.firestore.FieldValue.serverTimestamp(),
+  });
+
+  return { success: true, orderId, status: "paid" };
+});
+{
+  "name": "functions",
+  "description": "Cloud Functions for NICHE APPS Bangladesh",
+  "scripts": {
+    "lint": "eslint .",
+    "serve": "firebase emulators:start --only functions",
+    "shell": "firebase functions:shell",
+    "start": "npm run shell",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "engines": {
+    "node": "18"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^6.0.1"
+  },
+  "private": true
+}
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "runtime": "nodejs18"
+    }
+  ]
+}
+import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
+
+class DefaultFirebaseOptions {
+  static FirebaseOptions get currentPlatform {
+    if (kIsWeb) {
+      return web;
+    }
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return android;
+      case TargetPlatform.iOS:
+        return ios;
+      case TargetPlatform.macOS:
+        return macos;
+      case TargetPlatform.windows:
+        return windows;
+      case TargetPlatform.linux:
+        throw UnsupportedError(
+          'DefaultFirebaseOptions have not been configured for linux.',
+        );
+      default:
+        throw UnsupportedError(
+          'DefaultFirebaseOptions are not supported for this platform.',
+        );
+    }
+  }
+
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'REPLACE_WITH_WEB_API_KEY',
+    appId: '1:000000000000:web:0000000000000000',
+    messagingSenderId: '000000000000',
+    projectId: 'niche-apps-bd',
+    authDomain: 'niche-apps-bd.firebaseapp.com',
+    storageBucket: 'niche-apps-bd.appspot.com',
+  );
+
+  static const FirebaseOptions android = FirebaseOptions(
+    apiKey: 'REPLACE_WITH_ANDROID_API_KEY',
+    appId: '1:000000000000:android:0000000000000000',
+    messagingSenderId: '000000000000',
+    projectId: 'niche-apps-bd',
+    storageBucket: 'niche-apps-bd.appspot.com',
+  );
+
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'REPLACE_WITH_IOS_API_KEY',
+    appId: '1:000000000000:ios:0000000000000000',
+    messagingSenderId: '000000000000',
+    projectId: 'niche-apps-bd',
+    storageBucket: 'niche-apps-bd.appspot.com',
+    iosBundleId: 'com.nicheapps.bd',
+  );
+
+  static const FirebaseOptions macos = FirebaseOptions(
+    apiKey: 'REPLACE_WITH_MACOS_API_KEY',
+    appId: '1:000000000000:macos:0000000000000000',
+    messagingSenderId: '000000000000',
+    projectId: 'niche-apps-bd',
+    storageBucket: 'niche-apps-bd.appspot.com',
+    iosBundleId: 'com.nicheapps.bd',
+  );
+
+  static const FirebaseOptions windows = FirebaseOptions(
+    apiKey: 'REPLACE_WITH_WINDOWS_API_KEY',
+    appId: '1:000000000000:web:0000000000000001',
+    messagingSenderId: '000000000000',
+    projectId: 'niche-apps-bd',
+    authDomain: 'niche-apps-bd.firebaseapp.com',
+    storageBucket: 'niche-apps-bd.appspot.com',
+  );
+}
+import 'package:flutter/material.dart';
+import 'app_modules.dart';
+
+class RoleStatusBanner extends StatelessWidget {
+  final UserRole role;
+  final AppModuleItem location;
+
+  const RoleStatusBanner({
+    super.key,
+    required this.role,
+    required this.location,
+  });
+
+  String get _roleLabel {
+    switch (role) {
+      case UserRole.admin:
+        return 'অ্যাডমিন প্যানেল';
+      case UserRole.merchant:
+        return 'মার্চেন্ট ড্যাশবোর্ড';
+      case UserRole.rider:
+        return 'রাইডার পোর্টাল';
+      case UserRole.customer:
+        return 'কাস্টমার হোম';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF006A4E).withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF006A4E).withOpacity(0.25)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.verified_user, color: Color(0xFF006A4E)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$_roleLabel • ${location.title}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  location.subtitle,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+import 'package:flutter/material.dart';
+import 'app_modules.dart';
+
+class ServiceDetailSheet extends StatelessWidget {
+  final AppModuleItem service;
+  final AppModuleItem location;
+  final UserRole role;
+
+  const ServiceDetailSheet({
+    super.key,
+    required this.service,
+    required this.location,
+    required this.role,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: const Color(0xFF006A4E).withOpacity(0.12),
+                child: Icon(service.icon, color: const Color(0xFF006A4E)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  service.title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(service.subtitle, style: const TextStyle(fontSize: 14)),
+          const SizedBox(height: 10),
+          Text(
+            'নির্বাচিত এলাকা: ${location.title} • রোল: ${role.name.toUpperCase()}',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF006A4E),
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('${service.title} (${location.title}) প্রস্তুত হয়েছে।'),
+                  ),
+                );
+              },
+              child: const Text('চালিয়ে যান'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+import 'package:cloud_functions/cloud_functions.dart';
+
+class PaymentService {
+  final FirebaseFunctions _functions = FirebaseFunctions.instance;
+
+  static const List<String> supportedGateways = [
+    'bkash',
+    'sslcommerz',
+    'aamarpay',
+  ];
+
+  Future> verifyOrderPayment({
+    required String orderId,
+    required String gateway,
+    required String transactionId,
+    required double verifiedAmount,
+  }) async {
+    final normalizedGateway = gateway.toLowerCase().trim();
+    if (!supportedGateways.contains(normalizedGateway)) {
+      throw ArgumentError('Unsupported payment gateway: $gateway');
+    }
+
+    final callable = _functions.httpsCallable('verifyPaymentAndUpdateOrder');
+    final response = await callable.call(<String, dynamic>{
+      'orderId': orderId,
+      'gateway': normalizedGateway,
+      'transactionId': transactionId.trim(),
+      'verifiedAmount': verifiedAmount,
+    });
+
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+}
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'app_modules.dart';
+
+class AuthService {
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  User? get currentUser => _auth.currentUser;
+
+  Stream<User?> get authStateChanges => _auth.authStateChanges();
+
+  Future<UserCredential> signInWithEmail({
+    required String email,
+    required String password,
+  }) {
+    return _auth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  Future<UserCredential> registerWithRole({
+    required String email,
+    required String password,
+    required UserRole role,
+    required String locationId,
+  }) async {
+    final credential = await _auth.createUserWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+
+    final uid = credential.user?.uid;
+    if (uid != null) {
+      await _db.collection('users').doc(uid).set({
+        'email': email.trim(),
+        'role': role.name,
+        'location_id': locationId,
+        'created_at': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
+
+    return credential;
+  }
+
+  Future<UserRole> fetchUserRole(String uid) async {
+    final doc = await _db.collection('users').doc(uid).get();
+    final roleStr = doc.data()?['role']?.toString().toLowerCase() ?? 'customer';
+    return UserRole.values.firstWhere(
+      (r) => r.name == roleStr,
+      orElse: () => UserRole.customer,
+    );
+  }
+
+  Future<void> signOut() => _auth.signOut();
+}
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'app_modules.dart';
+
+class OrderService {
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  CollectionReference> get _ordersCol =>
+      _db.collection('orders');
+
+  Future<String> createOrder({
+    required String customerUid,
+    required String serviceId,
+    required String serviceTitle,
+    required String locationId,
+    required String locationTitle,
+    required double totalAmount,
+  }) async {
+    final docRef = await _ordersCol.add({
+      'customer_uid': customerUid,
+      'service_id': serviceId,
+      'service_title': serviceTitle,
+      'location_id': locationId,
+      'location_title': locationTitle,
+      'total_amount': totalAmount,
+      'payment_status': 'unpaid',
+      'order_status': 'pending',
+      'created_at': FieldValue.serverTimestamp(),
+    });
+
+    return docRef.id;
+  }
+
+  Stream<QuerySnapshot>> customerOrdersStream(
+    String customerUid,
+  ) {
+    return _ordersCol
+        .where('customer_uid', isEqualTo: customerUid)
+        .orderBy('created_at', descending: true)
+        .snapshots();
+  }
+
+  Stream<QuerySnapshot>> roleOrdersStream(UserRole role) {
+    if (role == UserRole.admin) {
+      return _ordersCol
+          .orderBy('created_at', descending: true)
+          .snapshots();
+    }
+    return _ordersCol
+        .where('order_status', isEqualTo: 'confirmed')
+        .snapshots();
+  }
+}
+import 'package:flutter/material.dart';
+import 'payment_service.dart';
+
+class PaymentCheckoutSheet extends StatefulWidget {
+  final String orderId;
+  final double amount;
+
+  const PaymentCheckoutSheet({
+    super.key,
+    required this.orderId,
+    required this.amount,
+  });
+
+  @override
+  State<PaymentCheckoutSheet> createState() => _PaymentCheckoutSheetState();
+}
+
+class _PaymentCheckoutSheetState extends State<PaymentCheckoutSheet> {
+  final PaymentService _paymentService = PaymentService();
+  final TextEditingController _trxController = TextEditingController();
+  String selectedGateway = 'bkash';
+  bool isSubmitting = false;
+
+  @override
+  void dispose() {
+    _trxController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitPayment() async {
+    final trxId = _trxController.text.trim();
+    if (trxId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('অনুগ্রহ করে Transaction ID লিখুন।')),
+      );
+      return;
+    }
+
+    setState(() => isSubmitting = true);
+    try {
+      await _paymentService.verifyOrderPayment(
+        orderId: widget.orderId,
+        gateway: selectedGateway,
+        transactionId: trxId,
+        verifiedAmount: widget.amount,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('পেমেন্ট সফলভাবে ভেরিফাই হয়েছে।')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('পেমেন্ট যাচাই ব্যর্থ: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => isSubmitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        18,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'পেমেন্ট সম্পন্ন করুন (৳${widget.amount.toStringAsFixed(0)})',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'অর্ডার আইডি: ${widget.orderId}',
+            style: const TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            children: PaymentService.supportedGateways.map((gw) {
+              return ChoiceChip(
+                label: Text(gw.toUpperCase()),
+                selected: selectedGateway == gw,
+                onSelected: isSubmitting
+                    ? null
+                    : (_) => setState(() => selectedGateway = gw),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _trxController,
+            enabled: !isSubmitting,
+            decoration: const InputDecoration(
+              labelText: 'Transaction ID (TrxID)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: isSubmitting ? null : _submitPayment,
+              child: Text(isSubmitting ? 'যাচাই হচ্ছে...' : 'পেমেন্ট যাচাই করুন'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+import 'package:flutter/material.dart';
+import 'app_modules.dart';
+import 'auth_service.dart';
+
+class AuthSheet extends StatefulWidget {
+  final AppModuleItem selectedLocation;
+  final UserRole initialRole;
+
+  const AuthSheet({
+    super.key,
+    required this.selectedLocation,
+    required this.initialRole,
+  });
+
+  @override
+  State<AuthSheet> createState() => _AuthSheetState();
+}
+
+class _AuthSheetState extends State<AuthSheet> {
+  final AuthService _authService = AuthService();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  bool isRegister = false;
+  bool isLoading = false;
+  late UserRole selectedRole;
+
+  @override
+  void initState() {
+    super.initState();
+    selectedRole = widget.initialRole;
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text.trim();
+    if (email.isEmpty || password.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('সঠিক ইমেইল এবং অন্তত ৬ অক্ষরের পাসওয়ার্ড দিন।'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => isLoading = true);
+    try {
+      if (isRegister) {
+        await _authService.registerWithRole(
+          email: email,
+          password: password,
+          role: selectedRole,
+          locationId: widget.selectedLocation.id,
+        );
+      } else {
+        await _authService.signInWithEmail(
+          email: email,
+          password: password,
+        );
+      }
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isRegister ? 'অ্যাকাউন্ট তৈরি সফল হয়েছে।' : 'লগইন সফল হয়েছে।',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('অপারেশন ব্যর্থ: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        18,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isRegister ? 'নতুন অ্যাকাউন্ট তৈরি করুন' : 'অ্যাকাউন্টে লগইন করুন',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            enabled: !isLoading,
+            decoration: const InputDecoration(
+              labelText: 'ইমেইল',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _passwordController,
+            obscureText: true,
+            enabled: !isLoading,
+            decoration: const InputDecoration(
+              labelText: 'পাসওয়ার্ড',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (isRegister) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: UserRole.values.map((role) {
+                return ChoiceChip(
+                  label: Text(role.name.toUpperCase()),
+                  selected: selectedRole == role,
+                  onSelected: isLoading
+                      ? null
+                      : (_) => setState(() => selectedRole = role),
+                );
+              }).toList(),
+            ),
+          ],
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: isLoading ? null : _submit,
+              child: Text(
+                isLoading
+                    ? 'অপেক্ষা করুন...'
+                    : (isRegister ? 'রেজিস্টার করুন' : 'লগইন করুন'),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: isLoading
+                ? null
+                : () => setState(() => isRegister = !isRegister),
+            child: Text(
+              isRegister
+                  ? 'আগে থেকেই অ্যাকাউন্ট আছে? লগইন করুন'
+                  : 'নতুন অ্যাকাউন্ট খুলতে চান? রেজিস্টার করুন',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'app_modules.dart';
+import 'order_service.dart';
+import 'payment_sheet.dart';
+
+class OrdersListSheet extends StatelessWidget {
+  final String userUid;
+  final UserRole role;
+
+  const OrdersListSheet({
+    super.key,
+    required this.userUid,
+    required this.role,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final OrderService orderService = OrderService();
+    final stream = role == UserRole.admin || role == UserRole.merchant || role == UserRole.rider
+        ? orderService.roleOrdersStream(role)
+        : orderService.customerOrdersStream(userUid);
+
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.7,
+      child: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'অর্ডার ও পেমেন্ট স্ট্যাটাস',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>>(
+              stream: stream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text('অর্ডার লোড করতে সমস্যা: ${snapshot.error}'),
+                  );
+                }
+                final docs = snapshot.data?.docs ?? [];
+                if (docs.isEmpty) {
+                  return const Center(
+                    child: Text('এখনো কোনো অর্ডার পাওয়া যায়নি।'),
+                  );
+                }
+
+                return ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: docs.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final doc = docs[index];
+                    final data = doc.data();
+                    final title = data['service_title']?.toString() ?? 'Service';
+                    final location = data['location_title']?.toString() ?? '';
+                    final amount = (data['total_amount'] as num?)?.toDouble() ?? 0;
+                    final paymentStatus = data['payment_status']?.toString() ?? 'unpaid';
+                    final orderStatus = data['order_status']?.toString() ?? 'pending';
+                    final isPaid = paymentStatus == 'paid';
+
+                    return Card(
+                      child: ListTile(
+                        title: Text('$title • ৳${amount.toStringAsFixed(0)}'),
+                        subtitle: Text(
+                          '$location • পেমেন্ট: ${paymentStatus.toUpperCase()} • স্ট্যাটাস: ${orderStatus.toUpperCase()}',
+                        ),
+                        trailing: isPaid
+                            ? const Icon(Icons.check_circle, color: Color(0xFF006A4E))
+                            : FilledButton(
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    builder: (_) => PaymentCheckoutSheet(
+                                      orderId: doc.id,
+                                      amount: amount,
+                                    ),
+                                  );
+                                },
+                                child: const Text('পে করুন'),
+                              ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+
+class AuditLogsSheet extends StatelessWidget {
+  const AuditLogsSheet({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final logsStream = FirebaseFirestore.instance
+        .collection('audit_logs')
+        .orderBy('created_at', descending: true)
+        .limit(50)
+        .snapshots();
+
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.7,
+      child: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'পেমেন্ট ও সিকিউরিটি অডিট লগ',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>>(
+              stream: logsStream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text('লগ লোড করা যাচ্ছে না: ${snapshot.error}'),
+                  );
+                }
+                final docs = snapshot.data?.docs ?? [];
+                if (docs.isEmpty) {
+                  return const Center(
+                    child: Text('এখনো কোনো অডিট লগ নেই।'),
+                  );
+                }
+
+                return ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: docs.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final data = docs[index].data();
+                    final type = data['type']?.toString() ?? 'event';
+                    final gateway = data['gateway']?.toString().toUpperCase() ?? 'N/A';
+                    final trxId = data['transaction_id']?.toString() ?? '';
+                    final orderId = data['order_id']?.toString() ?? '';
+                    final isSuccess = type == 'payment_verified';
+
+                    return Card(
+                      child: ListTile(
+                        leading: Icon(
+                          isSuccess ? Icons.verified : Icons.error_outline,
+                          color: isSuccess ? const Color(0xFF006A4E) : Colors.red,
+                        ),
+                        title: Text('$type • $gateway'),
+                        subtitle: Text('Order: $orderId • TrxID: $trxId'),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+# NICHE APPS (Bangladesh)
+
+**সবার আগে বাংলাদেশ — বাংলাদেশের সব প্রয়োজন, এখন এক অ্যাপেই।**
+
+Flutter এবং Firebase দিয়ে তৈরি একটি মডুলার Super App কাঠামো, যেখানে Marketplace, Delivery, Ticketing এবং bKash / SSLCommerz / aamarPay পেমেন্ট ভেরিফিকেশন অন্তর্ভুক্ত রয়েছে।
+
+## Repository Structure
+- `lib/main.dart` — অ্যাপ এন্ট্রি ও হোম স্ক্রিন
+- `lib/app_modules.dart` — রোল, বিভাগ/এলাকা এবং সার্ভিস মডিউল ক্যাটালগ
+- `lib/niche_app_logo.dart` — ব্র্যান্ড লোগো উইজেট
+- `lib/firebase_options.dart` — Firebase প্ল্যাটফর্ম কনফিগারেশন
+- `lib/auth_service.dart` ও `lib/auth_sheet.dart` — অথেনটিকেশন ও রোল ম্যানেজমেন্ট
+- `lib/order_service.dart` ও `lib/orders_sheet.dart` — অর্ডার তৈরি ও লাইভ স্ট্যাটাস
+- `lib/payment_service.dart` ও `lib/payment_sheet.dart` — পেমেন্ট ভেরিফিকেশন কল ও চেকআউট শিট
+- `lib/role_dashboard.dart` — রোল ও লোকেশন ব্যানার
+- `lib/service_detail_sheet.dart` — সার্ভিস বিস্তারিত বটম শিট
+- `lib/audit_logs_sheet.dart` — পেমেন্ট ও সিকিউরিটি অডিট লগ ভিউয়ার
+- `functions/index.js` ও `functions/package.json` — Cloud Functions (`verifyPaymentAndUpdateOrder`)
+- `firestore.rules` ও `firebase.json` — Firestore সিকিউরিটি রুলস ও Firebase কনফিগারেশid
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/build/
+
+# Firebase & Node.js
+.firebase/
+**/functions/node_modules/
+**/functions/package-lock.json
+.env
+.env.*
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Exceptions to above rules
+!**/packages/**/doc/api/
+!**/packages/**/ios/Flutter/.last_build_id
